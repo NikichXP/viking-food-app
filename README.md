@@ -25,7 +25,7 @@ Secrets come from `.env` via `env_file`, nothing is baked into the images. `podm
 
 ## Production
 
-https://viking.nikichxp.xyz (frontend) and https://api.viking.nikichxp.xyz (backend). A push to `master` builds both
+https://viking.nikichxp.xyz (frontend) and https://api.viking.nikichxp.xyz (backend). A push to `main` builds both
 images, pushes them to `kraken.nikichxp.xyz` and restarts the deployments (`.github/workflows/build-deploy.yml`).
 Manifests and sealed secrets live in `infra-scripts/manifests/viking/`; after changing a secret in `.env`, re-seal it there.
 
