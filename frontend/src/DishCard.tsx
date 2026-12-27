@@ -9,6 +9,7 @@ import {
 } from '@mui/material'
 import { useState } from 'react'
 import { API_BASE, type DishScore, type DishView } from './api'
+import { FAVORITE_BORDER, FavoriteButton, FavoriteChip, times } from './favorites'
 
 const scoreColor = (s: number) => (s >= 70 ? 'success' : s >= 45 ? 'warning' : 'error')
 const LIKED = '#0f6b14'
@@ -18,7 +19,7 @@ const CARBS_HIGH = 0.55
 const PROTEIN_GOOD = 0.2
 
 /** What swapping the current dish for this one does: the change and the day's new totals, ready to show. */
-export interface SwapPreview { diff: string; day: string }
+export interface SwapPreview { current: string; diff: string; day: string }
 
 export default function DishCard(props: {
   view: DishView
@@ -34,11 +35,15 @@ export default function DishCard(props: {
   canRate: boolean
   choosing: boolean
   swap?: SwapPreview
+  /** Of several favorites in a meal, not the recommended one. */
+  secondary?: boolean
   onChoose: () => void
   onRate: (value: number) => void
 }) {
-  const { view, score, ingredientsRu = {}, current, aiPick, wide = false, canChoose, canRate, choosing, swap, onChoose, onRate } = props
-  const { dish } = view
+  const { view, score, ingredientsRu = {}, current, aiPick, wide = false, canChoose, canRate, choosing, swap, secondary = false, onChoose, onRate } = props
+  const { dish, favorite } = view
+  const nameRu = score?.nameRu ?? view.nameRu
+  const eaten = Object.entries(view.eaten)
   const [imageFailed, setImageFailed] = useState(false)
   const [imageLoaded, setImageLoaded] = useState(false)
   const image = dish.imageUrl ?? `${API_BASE}/api/images/${view.imageKey}`
@@ -56,8 +61,8 @@ export default function DishCard(props: {
   const dislikedCount = ingredients.filter((i) => i.mark === 'dislike').length
 
   return (
-    <Card variant="outlined" sx={{ display: 'flex', flexDirection: wide ? { xs: 'column', sm: 'row' } : 'column', borderWidth: current ? 2 : 1, borderColor: current ? 'primary.main' : undefined, opacity: score && score.score < 35 && !current ? 0.75 : 1 }}>
-      <Box sx={{ position: 'relative', aspectRatio: '1 / 1', bgcolor: 'grey.100', flexShrink: 0, width: wide ? { xs: '100%', sm: '37.5%' } : undefined }}>
+    <Card variant="outlined" sx={{ display: 'flex', flexDirection: wide ? { xs: 'column', sm: 'row' } : 'column', borderWidth: current || (favorite && !secondary) ? 2 : 1, borderColor: current ? 'primary.main' : favorite && !secondary ? FAVORITE_BORDER : undefined, opacity: score && score.score < 35 && !current && !favorite ? 0.75 : 1 }}>
+      <Box sx={{ position: 'relative', aspectRatio: '1 / 1', bgcolor: 'grey.100', flexShrink: 0, width: wide ? { xs: '100%', sm: '37.5%' } : undefined, maxWidth: wide && favorite ? { sm: 340 } : undefined }}>
         {imageFailed ? (
           <Box sx={{ height: '100%', display: 'grid', placeItems: 'center', fontSize: 48 }}>🍽️</Box>
         ) : (
@@ -74,8 +79,9 @@ export default function DishCard(props: {
           </>
         )}
         <Stack direction="row" spacing={0.5} sx={{ position: 'absolute', top: 8, left: 8 }}>
+          {favorite && <FavoriteChip label={secondary ? 'Тоже любимое' : undefined} />}
           {current && <Chip size="small" color="primary" label="Сейчас" />}
-          {aiPick && <Chip size="small" color="secondary" icon={<AutoAwesomeIcon />} label="Выбор ИИ" />}
+          {aiPick && !favorite && <Chip size="small" color="secondary" icon={<AutoAwesomeIcon />} label="Выбор ИИ" />}
         </Stack>
         {score && (
           <Tooltip title="Рейтинг на основе ваших предпочтений" arrow>
@@ -86,7 +92,7 @@ export default function DishCard(props: {
       <Box sx={{ display: 'flex', flexDirection: 'column', flexGrow: 1, minWidth: 0 }}>
         <CardContent sx={{ flexGrow: 1, pb: 1, ...(wide && { p: { sm: 3 } }) }}>
           <Typography variant={wide ? 'h6' : 'subtitle2'} sx={{ lineHeight: 1.3 }}>{dish.name}</Typography>
-          {score?.nameRu && <Typography variant={wide ? 'body2' : 'caption'} color="text.secondary" component="div">{score.nameRu}</Typography>}
+          {nameRu && <Typography variant={wide ? 'body2' : 'caption'} color="text.secondary" component="div">{nameRu}</Typography>}
           <Typography variant={wide ? 'body1' : 'body2'} sx={{ mt: 1 }}>
             <b>{dish.kcal}</b> ккал · <Box component="span" sx={macro(p, energy(p) >= PROTEIN_GOOD ? LIKED : undefined)}>Б {p}</Box>
             {' · '}<Box component="span" sx={macro(f)}>Ж {f}</Box>
@@ -96,6 +102,17 @@ export default function DishCard(props: {
             {[dish.variant, dish.weightG && `${dish.weightG} г`].filter(Boolean).join(' · ')}
           </Typography>
           {score?.reason && <Typography variant={wide ? 'body1' : 'body2'} sx={{ mt: 1, fontStyle: 'italic' }}>{score.reason}</Typography>}
+          {favorite && eaten.length > 0 && (
+            <Typography variant="body2" sx={{ mt: 1 }}>
+              Заказывал {times(eaten.reduce((sum, [, n]) => sum + n, 0))}: {eaten.map(([meal, n]) => `${n} на ${meal}`).join(', ')}
+            </Typography>
+          )}
+          {favorite && wide && canChoose && !current && swap && (
+            <Typography variant="body2" sx={{ mt: 1 }}>
+              <Box component="span" sx={{ color: 'text.secondary' }}>Сейчас в заказе:</Box> {swap.current}<br />
+              <Box component="span" sx={{ color: 'text.secondary' }}>После замены:</Box> {swap.diff}
+            </Typography>
+          )}
           {view.history.length > 0 && (
             <Typography variant="body2" sx={{ mt: 1 }}>
               Раньше:{' '}
@@ -121,11 +138,14 @@ export default function DishCard(props: {
               </Tooltip>
             )}
             <Thumb value={-1} view={view} canRate={canRate} onRate={onRate} />
+            <FavoriteButton dishName={dish.name} favorite={favorite} />
           </Stack>
           {canChoose && !current && (
             <Tooltip arrow title={swap ? <><b>Вместо текущего: {swap.diff}</b><br />День станет: {swap.day}</> : ''}>
               <span>
-                <Button size="small" variant="outlined" disabled={choosing} onClick={onChoose}>Выбрать</Button>
+                <Button size={favorite ? 'medium' : 'small'} variant={favorite && !secondary ? 'contained' : 'outlined'} disabled={choosing} onClick={onChoose}>
+                  {favorite && !secondary ? 'Взять любимое' : 'Выбрать'}
+                </Button>
               </span>
             </Tooltip>
           )}

@@ -7,7 +7,6 @@ import javax.crypto.Cipher
 import javax.crypto.spec.GCMParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
-/** AES-GCM for caterer passwords of friends stored in Mongo. */
 @Component
 class SecretBox(props: AppProperties) {
     private val key = props.secretKey.takeIf { it.isNotBlank() }

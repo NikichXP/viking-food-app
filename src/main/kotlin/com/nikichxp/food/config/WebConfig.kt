@@ -8,11 +8,12 @@ import org.springframework.web.cors.CorsConfiguration
 import org.springframework.web.cors.reactive.CorsWebFilter
 import java.time.Duration
 
+private const val BEFORE_SESSION_FILTER = Ordered.HIGHEST_PRECEDENCE
+
 @Configuration
 class WebConfig {
-    /** Runs before SessionFilter: preflights carry no cookie, and the browser must be able to read a 401. */
     @Bean
-    @Order(Ordered.HIGHEST_PRECEDENCE)
+    @Order(BEFORE_SESSION_FILTER)
     fun corsFilter(props: AppProperties): CorsWebFilter {
         val cors = CorsConfiguration().apply {
             allowedOrigins = props.allowedOrigins

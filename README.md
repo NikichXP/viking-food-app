@@ -2,6 +2,8 @@
 
 Pick catering meals day by day with AI help: AI-generated dish photos, a ranking by a reasoning model
 (preferences, 👍/👎 history and past picks, kcal/protein targets), one-click "take the AI's picks".
+"Любимые" lists every dish ever delivered (selected orders only) with counts per meal; a starred dish is recommended
+whenever it is on the menu, for any meal, and the AI is not asked about that meal.
 
 Stack: Kotlin + Spring Boot 3.5 (WebFlux, coroutines, reactive MongoDB), React + MUI (`frontend/`).
 

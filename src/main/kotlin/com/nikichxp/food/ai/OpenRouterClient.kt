@@ -23,7 +23,6 @@ class OpenRouterClient(private val props: AppProperties, builder: WebClient.Buil
 
     val enabled get() = cfg.apiKey.isNotBlank()
 
-    /** Returns `choices[0].message`. */
     suspend fun chat(body: Map<String, Any?>): JsonNode {
         val messages = (body["messages"] as? List<*>).orEmpty().filterIsInstance<Map<*, *>>()
         log.info("OpenRouter → {}\n{}", body["model"], messages.joinToString("\n") { "[${it["role"]}] ${it["content"]}" })
@@ -55,7 +54,9 @@ class OpenRouterClient(private val props: AppProperties, builder: WebClient.Buil
             .exchangeToMono { r -> r.bodyToMono(JsonNode::class.java).map { r.statusCode() to it } }
             .awaitSingle()
         if (!status.is2xxSuccessful || json.has("error")) error("OpenRouter ${status.value()}: ${json.path("error").path("message").asText(json.toString().take(300))}")
-        log.info("OpenRouter ← {} cost \${}", body["model"], json.path("usage").path("cost").asText("?"))
+        val usage = json.path("usage")
+        log.info("OpenRouter ← {} tokens in {} out {} cost \${}", body["model"],
+            usage.path("prompt_tokens").asText("?"), usage.path("completion_tokens").asText("?"), usage.path("cost").asText("?"))
         return json
     }
 }

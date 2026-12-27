@@ -8,7 +8,6 @@ data class AppProperties(
     val devLogin: Boolean = false,
     val secretKey: String = "",
     val secureCookie: Boolean = false,
-    /** Origins of the frontend when it is served from another host than the API. */
     val allowedOrigins: List<String> = emptyList(),
     val tgbot: Tgbot = Tgbot(),
     val openRouter: OpenRouter = OpenRouter(),

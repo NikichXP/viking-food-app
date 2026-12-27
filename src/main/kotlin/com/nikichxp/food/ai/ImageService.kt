@@ -26,7 +26,6 @@ import java.net.URI
 import java.security.MessageDigest
 import java.util.concurrent.ConcurrentHashMap
 
-/** What to draw for a dish name ([id] = dish hash); pictures live in S3 under dishes/{id}-{model slug}, one per model. */
 @Document("dish_images")
 data class DishImage(@Id val id: String, val name: String, val ingredients: List<String>, val error: String? = null)
 
@@ -59,34 +58,29 @@ class ImageService(
     private val inFlight = ConcurrentHashMap<String, Deferred<StoredImage?>>()
     private val parallel = Semaphore(3)
 
-    /** Bump [PROMPT_VERSION] when the prompt changes: new keys mean new pictures and new URLs past the browser cache. */
-    private fun dishHash(dish: Dish): String = MessageDigest.getInstance("SHA-1")
-        // the drink prompt only changes drink keys, so the other pictures stay cached
-        .digest("$PROMPT_VERSION:${if (isDrink(dish.name)) "drink:" else ""}${normalizeDishName(dish.name)}".toByteArray()).joinToString("") { "%02x".format(it) }.take(20)
+    private fun dishHash(dishName: String): String = MessageDigest.getInstance("SHA-1")
+        .digest("$PROMPT_VERSION:${if (isDrink(dishName)) "drink:" else ""}${normalizeDishName(dishName)}".toByteArray()).joinToString("") { "%02x".format(it) }.take(20)
 
-    /** Image URL key: the dish hash plus the model, so switching models also changes the URL (browser cache). */
-    fun imageKey(dish: Dish, model: AIModel) = "${dishHash(dish)}-${model.slug}"
+    fun imageKey(dishName: String, model: AIModel) = "${dishHash(dishName)}-${model.slug}"
 
-    /** Remembers what to draw for a key, so the image endpoint can generate it lazily. */
     suspend fun register(dishes: Collection<Dish>) {
-        val byKey = dishes.associateBy(::dishHash)
+        val byKey = dishes.associateBy { dishHash(it.name) }
         val known = images.findAllById(byKey.keys).toList().map { it.id }.toSet()
         images.saveAll(byKey.filterKeys { it !in known }.map { (k, d) -> DishImage(k, d.name, d.ingredients) }).toList()
     }
 
-    /** Generates on first request (shortcut: no budget cap, each new dish name costs one image call). */
-    suspend fun get(key: String): StoredImage? {
+    // TODO: no budget cap, each new dish name costs one image call
+    suspend fun getOrGenerate(key: String): StoredImage? {
         val model = models.bySlug(key.substringAfter('-'), AIPurpose.IMAGE) ?: return null
         val image = images.findById(key.substringBefore('-')) ?: return null
-        // S3 is checked first: the bucket is shared, so a dish drawn once (by anyone, in any environment) is never paid for again
-        fetch(key)?.let { return it }
+        fetchFromSharedBucket(key)?.let { return it }
         if (!openRouter.enabled) return null
         return inFlight.computeIfAbsent(key) { scope.async { parallel.withPermit { generate(image, model, key) }.also { inFlight.remove(key) } } }.await()
     }
 
     private fun objectKey(key: String) = "dishes/$key"
 
-    private suspend fun fetch(key: String): StoredImage? = try {
+    private suspend fun fetchFromSharedBucket(key: String): StoredImage? = try {
         val obj = s3.getObject({ it.bucket(bucket).key(objectKey(key)) }, AsyncResponseTransformer.toBytes()).await()
         StoredImage(obj.asByteArray(), obj.response().contentType() ?: "image/png")
     } catch (e: Exception) {

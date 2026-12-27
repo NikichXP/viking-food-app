@@ -12,21 +12,22 @@ import java.time.Duration
 
 @Configuration
 class HttpClientConfig {
-    /**
-     * Pooled connections are dropped after a short idle time: after a network change (laptop sleep, Wi-Fi switch)
-     * a stale pooled connection otherwise hangs every request until the OS TCP timeout.
-     */
+    private val osResolverSurvivingNetworkChanges = DefaultAddressResolverGroup.INSTANCE
+
     @Bean
     fun webClientCustomizer() = WebClientCustomizer { builder ->
-        val pool = ConnectionProvider.builder("outbound")
+        val poolDroppingConnectionsLeftStaleByNetworkChanges = ConnectionProvider.builder("outbound")
             .maxIdleTime(Duration.ofSeconds(20))
             .evictInBackground(Duration.ofSeconds(30))
             .build()
-        val http = HttpClient.create(pool)
+        val http = HttpClient.create(poolDroppingConnectionsLeftStaleByNetworkChanges)
             .option(ChannelOption.CONNECT_TIMEOUT_MILLIS, 10_000)
-            .responseTimeout(Duration.ofMinutes(3)) // image models can take ~2 min
-            // OS resolver instead of Netty's own UDP DNS client, which on macOS kept timing out after sleep / network changes
-            .resolver(DefaultAddressResolverGroup.INSTANCE)
+            .responseTimeout(SLOWEST_IMAGE_MODEL_RESPONSE)
+            .resolver(osResolverSurvivingNetworkChanges)
         builder.clientConnector(ReactorClientHttpConnector(http))
+    }
+
+    companion object {
+        private val SLOWEST_IMAGE_MODEL_RESPONSE = Duration.ofMinutes(3)
     }
 }

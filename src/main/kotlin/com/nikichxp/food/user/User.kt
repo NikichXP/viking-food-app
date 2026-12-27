@@ -13,7 +13,6 @@ data class User(
     val name: String? = null,
     val username: String? = null,
     val photoUrl: String? = null,
-    /** Flip to true in Mongo to let a friend in; the owner is always approved. */
     val approved: Boolean = false,
     val createdAt: Instant = Instant.now(),
     val prefs: Preferences = Preferences(),
@@ -21,7 +20,6 @@ data class User(
     val providerLogin: String? = null,
     val providerPasswordEnc: String? = null,
     val orderIds: List<String> = emptyList(),
-    /** Chosen ai_models ids; null means the current default. */
     val imageModel: String? = null,
     val rankingModel: String? = null,
 )
@@ -36,10 +34,7 @@ data class Preferences(
     val updatedAt: Instant = Instant.EPOCH,
 )
 
-/**
- * Thumbs up/down on a dish on one menu day: the full history is kept, one record per dish per day
- * (dish matched by normalized name, since caterer ids change between menus).
- */
+/** Caterer dish ids change between menus, so a dish is identified by its normalized name. */
 @Document("ratings")
 data class Rating(
     @Id val id: String,
@@ -54,7 +49,6 @@ data class Rating(
     }
 }
 
-/** What the user picked through the app (history for the ranking prompt). */
 @Document("choices")
 data class Choice(
     @Id val id: String? = null,
@@ -67,6 +61,19 @@ data class Choice(
     val at: Instant = Instant.now(),
 )
 
+@Document("favorites")
+data class Favorite(@Id val id: String, @Indexed val userId: Long, val dishName: String, val at: Instant = Instant.now()) {
+    companion object {
+        fun id(userId: Long, dishName: String) = "$userId:${normalizeDishName(dishName)}"
+    }
+}
+
+/** Past menus don't change and are slow to read from the caterer, so each day is saved once. */
+@Document("eaten_days")
+data class EatenDay(@Id val id: String, @Indexed val userId: Long, val orderId: String, val date: LocalDate, val meals: List<EatenMeal>)
+
+data class EatenMeal(val slotName: String, val dishName: String, val nameRu: String?, val imageUrl: String?)
+
 @Document("sessions")
 data class Session(@Id val tokenHash: String, val userId: Long, @Indexed(expireAfter = "30d") val createdAt: Instant = Instant.now())
 
@@ -76,6 +83,12 @@ interface RatingRepository : CoroutineCrudRepository<Rating, String> {
 }
 interface ChoiceRepository : CoroutineCrudRepository<Choice, String> {
     fun findTop40ByUserIdOrderByAtDesc(userId: Long): kotlinx.coroutines.flow.Flow<Choice>
+}
+interface FavoriteRepository : CoroutineCrudRepository<Favorite, String> {
+    fun findByUserId(userId: Long): kotlinx.coroutines.flow.Flow<Favorite>
+}
+interface EatenDayRepository : CoroutineCrudRepository<EatenDay, String> {
+    fun findByUserId(userId: Long): kotlinx.coroutines.flow.Flow<EatenDay>
 }
 interface SessionRepository : CoroutineCrudRepository<Session, String>
 

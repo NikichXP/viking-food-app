@@ -3,6 +3,7 @@ import { AppBar, Avatar, Box, Button, CircularProgress, Container, IconButton, T
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
 import { ApiError, api, send, type Me } from './api'
+import FavoritesPage from './FavoritesPage'
 import LoginPage from './LoginPage'
 import MenuPage from './MenuPage'
 import SettingsPage from './SettingsPage'
@@ -10,7 +11,7 @@ import SettingsPage from './SettingsPage'
 export default function App() {
   const queryClient = useQueryClient()
   const me = useQuery({ queryKey: ['me'], queryFn: () => api<Me>('/me') })
-  const [tab, setTab] = useState<'menu' | 'settings'>('menu')
+  const [tab, setTab] = useState<'menu' | 'favorites' | 'settings'>('menu')
 
   if (me.isLoading) return <Box sx={{ display: 'grid', placeItems: 'center', height: '100vh' }}><CircularProgress /></Box>
   if (me.error instanceof ApiError && me.error.status === 401) return <LoginPage />
@@ -31,8 +32,9 @@ export default function App() {
             🍱<Box component="span" sx={{ display: { xs: 'none', sm: 'inline' } }}> Viking Food</Box>
           </Typography>
           {user.approved && user.prefs.wizardDone && (
-            <Tabs value={tab} onChange={(_, v) => setTab(v)}>
+            <Tabs value={tab} onChange={(_, v) => setTab(v)} sx={{ '& .MuiTab-root': { minWidth: { xs: 0, sm: 90 }, px: { xs: 1, sm: 2 }, fontSize: { xs: 13, sm: 14 } } }}>
               <Tab value="menu" label="Меню" />
+              <Tab value="favorites" label="Любимые" />
               <Tab value="settings" label="Настройки" />
             </Tabs>
           )}
@@ -48,6 +50,8 @@ export default function App() {
           <SettingsPage me={user} wizard />
         ) : tab === 'settings' ? (
           <SettingsPage me={user} />
+        ) : tab === 'favorites' ? (
+          <FavoritesPage />
         ) : (
           <MenuPage me={user} />
         )}

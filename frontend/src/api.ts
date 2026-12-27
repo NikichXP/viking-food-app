@@ -90,6 +90,10 @@ export interface DishView {
   myRating: number
   /** Ratings of the same dish on other days, oldest first. */
   history: { value: number; date: string }[]
+  favorite: boolean
+  nameRu: string | null
+  /** Meal name -> how many times the dish was delivered there. */
+  eaten: Record<string, number>
 }
 
 export interface SlotView {
@@ -98,6 +102,27 @@ export interface SlotView {
   changeable: boolean
   currentDishId: string
   options: DishView[]
+  /** The favorite to take in this meal; the AI skips such meals. */
+  favoriteDishId: string | null
+}
+
+export interface OrderedDish {
+  name: string
+  nameRu: string | null
+  imageKey: string
+  imageUrl: string | null
+  total: number
+  meals: Record<string, number>
+  lastDate: string | null
+  favorite: boolean
+}
+
+export interface OrderedDishes {
+  dishes: OrderedDish[]
+  daysLoaded: number
+  daysTotal: number
+  /** Some past days are not read yet: ask again. */
+  more: boolean
 }
 
 export interface DishScore {

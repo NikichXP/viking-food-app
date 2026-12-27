@@ -16,13 +16,11 @@ import org.springframework.data.mongodb.core.mapping.Document
 import org.springframework.data.repository.kotlin.CoroutineCrudRepository
 import org.springframework.stereotype.Service
 
-/** Caterer's ingredient name (Polish, exactly as the caterer writes it) -> short Russian translation. */
 @Document("ingredient_translations")
 data class IngredientTranslation(@Id val id: String, val ru: String)
 
 interface IngredientTranslationRepository : CoroutineCrudRepository<IngredientTranslation, String>
 
-/** Ingredient names are shared by everyone and rarely new, so each is translated once and kept in Mongo. */
 @Service
 class IngredientTranslations(
     private val repo: IngredientTranslationRepository,
@@ -30,17 +28,15 @@ class IngredientTranslations(
     private val mapper: ObjectMapper,
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
-    // one translation call at a time: the day view and a choice can ask for the same new words together
-    private val lock = Mutex()
+    private val oneTranslationAtATime = Mutex()
 
-    /** Known translations for [names]; missing ones are translated by [MODEL] first. A failed call just leaves them out. */
     suspend fun translate(names: Collection<String>): Map<String, String> {
         val wanted = names.filter { it.isNotBlank() }.toSet()
         if (wanted.isEmpty()) return emptyMap()
         val known = repo.findAllById(wanted).toList().associate { it.id to it.ru }.toMutableMap()
         val missing = wanted - known.keys
         if (missing.isEmpty()) return known
-        lock.withLock {
+        oneTranslationAtATime.withLock {
             val stillMissing = missing - repo.findAllById(missing).toList().onEach { known[it.id] = it.ru }.map { it.id }.toSet()
             val parallel = Semaphore(PARALLEL)
             known += coroutineScope {

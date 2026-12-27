@@ -27,7 +27,6 @@ class UserService(
     fun provider(user: User): CateringProvider =
         providers[user.provider] ?: throw ProviderException("Unknown caterer ${user.provider}")
 
-    /** The owner's caterer account comes from env; friends store theirs (encrypted) in Mongo. */
     fun account(user: User): ProviderAccount? = when {
         isOwner(user) && props.viking.username.isNotBlank() -> ProviderAccount(props.viking.username, props.viking.password)
         user.providerLogin != null -> ProviderAccount(user.providerLogin, user.providerPasswordEnc?.let(secretBox::decrypt))
@@ -37,7 +36,6 @@ class UserService(
     fun orderIds(user: User): List<String> =
         user.orderIds.ifEmpty { if (isOwner(user)) props.viking.orderIds.filter { it.isNotBlank() } else emptyList() }
 
-    /** Without [remember] only the caterer session (in memory) is kept, and it dies with it. */
     suspend fun saveAccount(user: User, login: String, password: String, remember: Boolean): User =
         users.save(user.copy(providerLogin = login, providerPasswordEnc = if (remember) secretBox.encrypt(password) else null))
 

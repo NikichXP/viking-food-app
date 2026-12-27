@@ -36,7 +36,6 @@ fun ServerWebExchange.currentUser(): User = getAttribute<User>(USER_ATTR)
 private fun sha256(value: String) =
     MessageDigest.getInstance("SHA-256").digest(value.toByteArray()).joinToString("") { "%02x".format(it) }
 
-/** Login via tg-bot's OAuth (docs: tg-bot/docs/oauth-integration.md), or a dev shortcut when APP_DEV_LOGIN=true. */
 @RestController
 @RequestMapping("/api/auth")
 class AuthController(
@@ -92,7 +91,6 @@ class AuthController(
         .httpOnly(true).secure(props.secureCookie).sameSite("Lax").path("/").maxAge(maxAge).build()
 }
 
-/** Every /api call except /api/auth needs a session; unapproved users only see /api/me. */
 @Component
 class SessionFilter(private val sessions: SessionRepository, private val users: UserRepository) : WebFilter {
     override fun filter(exchange: ServerWebExchange, chain: WebFilterChain): Mono<Void> {

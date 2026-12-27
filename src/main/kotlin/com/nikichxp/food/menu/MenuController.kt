@@ -4,9 +4,12 @@ import com.nikichxp.food.ai.AIModelService
 import com.nikichxp.food.ai.AIPurpose
 import com.nikichxp.food.ai.ImageService
 import com.nikichxp.food.ai.IngredientTranslations
-import com.nikichxp.food.ai.Ranking
-import com.nikichxp.food.ai.RankingService
+import com.nikichxp.food.ai.ranking.Ranking
+import com.nikichxp.food.ai.ranking.RankingService
 import com.nikichxp.food.auth.currentUser
+import com.nikichxp.food.favorites.DeliveryHistoryService
+import com.nikichxp.food.favorites.FavoriteService
+import com.nikichxp.food.favorites.FavoritesOfDay
 import com.nikichxp.food.provider.*
 import com.nikichxp.food.user.*
 import kotlinx.coroutines.flow.toList
@@ -29,6 +32,8 @@ class MenuController(
     private val translations: IngredientTranslations,
     private val ratings: RatingRepository,
     private val choices: ChoiceRepository,
+    private val favorites: FavoriteService,
+    private val deliveryHistory: DeliveryHistoryService,
 ) {
     data class MeView(
         val id: Long, val name: String?, val username: String?, val photoUrl: String?, val approved: Boolean,
@@ -37,17 +42,25 @@ class MenuController(
     )
     data class ProviderLogin(val login: String, val password: String, val remember: Boolean = false)
     data class OrderSelection(val orderIds: List<String>)
-    /** [myRating] is for this menu day; [history] holds the ratings of the same dish on other days, oldest first. */
-    data class DishView(val dish: Dish, val imageKey: String, val myRating: Int, val history: List<RatingMark>)
+    data class DishView(
+        val dish: Dish, val imageKey: String, val myRating: Int, val history: List<RatingMark>,
+        val favorite: Boolean, val nameRu: String?, val eaten: Map<String, Int>,
+    )
     data class RatingMark(val value: Int, val date: LocalDate)
-    data class SlotView(val slotId: String, val name: String, val changeable: Boolean, val currentDishId: String, val options: List<DishView>)
+    data class SlotView(val slotId: String, val name: String, val changeable: Boolean, val currentDishId: String, val options: List<DishView>,
+        val favoriteDishId: String?)
     data class DayView(
         val date: LocalDate, val orderId: String, val deliveryId: String, val past: Boolean, val slots: List<SlotView>, val ranking: Ranking?,
-        /** Caterer ingredient name -> Russian, for every ingredient of the day that has a translation. */
         val ingredientsRu: Map<String, String>,
     )
     data class ChooseRequest(val slotId: String, val dishId: String)
     data class RateRequest(val dishName: String, val value: Int, val date: LocalDate)
+    data class FavoriteRequest(val dishName: String, val favorite: Boolean)
+    data class OrderedDishView(
+        val name: String, val nameRu: String?, val imageKey: String, val imageUrl: String?, val total: Int,
+        val meals: Map<String, Int>, val lastDate: LocalDate?, val favorite: Boolean,
+    )
+    data class OrderedDishesView(val dishes: List<OrderedDishView>, val daysLoaded: Int, val daysTotal: Int, val more: Boolean)
     data class ModelOption(val id: String, val note: String?, val isDefault: Boolean)
     data class ModelChoice(val options: List<ModelOption>, val selected: String)
     data class ModelsView(val image: ModelChoice, val ranking: ModelChoice)
@@ -66,7 +79,6 @@ class MenuController(
         return reloaded(exchange)
     }
 
-    /** Checks the caterer credentials before storing them. */
     @PutMapping("/me/provider")
     suspend fun provider(@RequestBody body: ProviderLogin, exchange: ServerWebExchange): List<OrderSummary> {
         val user = exchange.currentUser()
@@ -120,15 +132,16 @@ class MenuController(
     @GetMapping("/deliveries/{deliveryId}")
     suspend fun day(@PathVariable deliveryId: String, exchange: ServerWebExchange): DayView {
         val user = exchange.currentUser()
-        val day = dayMenu(user, deliveryId)
-        return view(user, day, rankingService.cached(user, day))
+        return view(user, dayMenu(user, deliveryId))
     }
 
     @PostMapping("/deliveries/{deliveryId}/ranking")
-    suspend fun rank(@PathVariable deliveryId: String, @RequestParam(defaultValue = "false") force: Boolean, exchange: ServerWebExchange): Ranking {
+    suspend fun rank(@PathVariable deliveryId: String, @RequestParam(defaultValue = "false") force: Boolean,
+                     @RequestParam(required = false) ask: String?, exchange: ServerWebExchange): Ranking {
         val user = exchange.currentUser()
         return try {
-            rankingService.rank(user, dayMenu(user, deliveryId), force)
+            val day = dayMenu(user, deliveryId)
+            rankingService.rank(user, day, favorites.ofDay(user, day).picks, force, ask)
         } catch (e: IllegalStateException) {
             throw ResponseStatusException(HttpStatus.BAD_GATEWAY, e.message)
         }
@@ -146,11 +159,9 @@ class MenuController(
             throw ResponseStatusException(HttpStatus.BAD_GATEWAY, "Кейтеринг не принял замену: ${e.message}")
         }
         choices.save(Choice(userId = user.id, date = day.delivery.date.toString(), slotName = slot.name, dishName = dish.name, kcal = dish.kcal, protein = dish.protein))
-        val updated = dayMenu(user, deliveryId)
-        return view(user, updated, rankingService.cached(user, day))
+        return view(user, dayMenu(user, deliveryId))
     }
 
-    /** Rates a dish on one menu day; value: 1 like, -1 dislike, 0 clears that day's rating (other days stay). */
     @PutMapping("/ratings")
     suspend fun rate(@RequestBody body: RateRequest, exchange: ServerWebExchange) {
         val user = exchange.currentUser()
@@ -160,10 +171,28 @@ class MenuController(
         else ratings.save(Rating(id, user.id, body.dishName.trim(), body.value.coerceIn(-1, 1), body.date))
     }
 
+    @GetMapping("/dishes")
+    suspend fun orderedDishes(exchange: ServerWebExchange): OrderedDishesView {
+        val user = exchange.currentUser()
+        val sync = try {
+            deliveryHistory.sync(user, account(user))
+        } catch (e: ProviderException) {
+            throw ResponseStatusException(HttpStatus.BAD_GATEWAY, e.message)
+        }
+        val imageModel = aiModels.forUser(user, AIPurpose.IMAGE)
+        val dishes = favorites.orderedDishes(user).map { (d, favorite) ->
+            OrderedDishView(d.name, d.nameRu, imageService.imageKey(d.name, imageModel), d.imageUrl, d.total, d.meals, d.lastDate, favorite)
+        }
+        return OrderedDishesView(dishes, sync.loaded, sync.total, sync.more)
+    }
+
+    @PutMapping("/favorites")
+    suspend fun favorite(@RequestBody body: FavoriteRequest, exchange: ServerWebExchange) =
+        favorites.set(exchange.currentUser(), body.dishName, body.favorite)
+
     @GetMapping("/images/{key}")
     suspend fun image(@PathVariable key: String): ResponseEntity<ByteArray> {
-        val image = imageService.get(key) ?: return ResponseEntity.notFound().build()
-        // key is a hash of the dish name, so the picture behind it never changes
+        val image = imageService.getOrGenerate(key) ?: return ResponseEntity.notFound().build()
         return ResponseEntity.ok().contentType(MediaType.parseMediaType(image.mime))
             .header("Cache-Control", "private, max-age=31536000, immutable").body(image.bytes)
     }
@@ -192,7 +221,9 @@ class MenuController(
         }
     }
 
-    private suspend fun view(user: User, day: DayMenu, ranking: Ranking?): DayView {
+    private suspend fun view(user: User, day: DayMenu): DayView {
+        val favs: FavoritesOfDay = favorites.ofDay(user, day)
+        val ranking = rankingService.cached(user, day, favs.picks)
         val myRatings = ratings.findByUserId(user.id).toList().groupBy { normalizeDishName(it.dishName) }
         imageService.register(day.slots.flatMap { it.options })
         val imageModel = aiModels.forUser(user, AIPurpose.IMAGE)
@@ -203,9 +234,11 @@ class MenuController(
                 SlotView(s.slotId, s.name, s.changeable, s.currentDishId,
                     s.options.map { d ->
                         val (today, other) = myRatings[normalizeDishName(d.name)].orEmpty().partition { it.date == day.delivery.date }
-                        DishView(d, imageService.imageKey(d, imageModel), today.firstOrNull()?.value ?: 0,
-                            other.sortedBy { it.date }.map { RatingMark(it.value, it.date) })
-                    })
+                        val ordered = favs.ordered[normalizeDishName(d.name)]
+                        DishView(d, imageService.imageKey(d.name, imageModel), today.firstOrNull()?.value ?: 0,
+                            other.sortedBy { it.date }.map { RatingMark(it.value, it.date) },
+                            normalizeDishName(d.name) in favs.names, ordered?.nameRu, ordered?.meals.orEmpty())
+                    }, favs.picks[s.slotId])
             },
             ranking = ranking,
             ingredientsRu = translations.translate(day.slots.flatMap { s -> s.options.flatMap { it.ingredients } }),

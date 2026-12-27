@@ -7,6 +7,7 @@ import org.springframework.boot.context.event.ApplicationReadyEvent
 import org.springframework.context.event.EventListener
 import org.springframework.data.annotation.Id
 import org.springframework.data.mongodb.core.mapping.Document
+import org.springframework.data.mongodb.core.mapping.Field
 import org.springframework.data.repository.kotlin.CoroutineCrudRepository
 import com.nikichxp.food.user.User
 import org.springframework.stereotype.Service
@@ -16,7 +17,6 @@ enum class AIPurpose { IMAGE, RANKING }
 /** Which OpenRouter endpoint the model is called through: image-only models reject chat/completions. */
 enum class AIApi { CHAT, IMAGES }
 
-/** An OpenRouter model; [id] is its OpenRouter id. Edit the `ai_models` collection to add models or move defaults. */
 @Document("ai_models")
 data class AIModel(
     @Id val id: String,
@@ -24,10 +24,9 @@ data class AIModel(
     val api: AIApi = AIApi.CHAT,
     val defaultFor: Set<AIPurpose> = emptySet(),
     val enabled: Boolean = true,
-    /** Shown in the settings dropdown next to the id, e.g. the measured price. */
     val note: String? = null,
+    @Field("zdr") val zeroDataRetentionOnly: Boolean = false,
 ) {
-    /** URL- and object-key-safe name, e.g. google-gemini-nano-banana-3. */
     val slug get() = id.lowercase().replace(Regex("[^a-z0-9]+"), "-").trim('-')
 }
 
@@ -38,8 +37,7 @@ class AIModelService(private val repo: AIModelRepository) {
     private val log = LoggerFactory.getLogger(javaClass)
 
     @EventListener(ApplicationReadyEvent::class)
-    fun seed() = runBlocking {
-        // Only adds missing models, so edits made in Mongo (defaults, enabled, notes) survive restarts
+    fun seedMissingModels() = runBlocking {
         val known = repo.findAll().toList().map { it.id }.toSet()
         val missing = SEED.filter { it.id !in known }
         if (missing.isNotEmpty()) {
@@ -51,7 +49,6 @@ class AIModelService(private val repo: AIModelRepository) {
     suspend fun default(purpose: AIPurpose): AIModel = enabled().firstOrNull { purpose in it.defaultFor }
         ?: error("No enabled default model for $purpose in ai_models")
 
-    /** The user's own choice if it is still enabled for [purpose], otherwise the default. */
     suspend fun forUser(user: User, purpose: AIPurpose): AIModel {
         val chosen = when (purpose) { AIPurpose.IMAGE -> user.imageModel; AIPurpose.RANKING -> user.rankingModel }
         return enabled().firstOrNull { it.id == chosen && purpose in it.purposes } ?: default(purpose)
@@ -68,7 +65,7 @@ class AIModelService(private val repo: AIModelRepository) {
         private val I = setOf(AIPurpose.IMAGE)
         private val R = setOf(AIPurpose.RANKING)
 
-        // Prices measured on one dish / one day (14.12), Dec 2026; "≈" = estimated from token prices (OpenRouter reported $0 for Anthropic)
+        // "≈" = estimated from token prices, OpenRouter reports $0 for Anthropic
         val SEED = listOf(
             AIModel("google/gemini-nano-banana-3", I, defaultFor = I, note = "≈ $0.037 / фото"),
             AIModel("google/gemini-nano-banana-2.1", I, note = "≈ $0.036 / фото"),
@@ -83,7 +80,8 @@ class AIModelService(private val repo: AIModelRepository) {
             AIModel("microsoft/mai-image-2.7-flash", I, note = "≈ $0.010 / фото"),
             AIModel("qwen/qwen-image-2.1-turbo", I, AIApi.IMAGES, note = "≈ $0.018 / фото"),
 
-            AIModel("google/gemini-3.8-flash", R, defaultFor = R, note = "$0.031 / день · 37 с"),
+            AIModel("mistralai/mistral-5-flash", R, defaultFor = R, note = "$0.003 / день · 41 с", zeroDataRetentionOnly = true),
+            AIModel("google/gemini-3.8-flash", R, note = "$0.031 / день · 37 с"),
             AIModel("google/gemini-3.5-flash-lite", R, note = "$0.007 / день · 9 с"),
             AIModel("anthropic/claude-haiku-5.5", R, note = "≈ $0.002 / день · 23 с"),
             AIModel("openai/gpt-5.6-luna", R, note = "$0.004 / день · 20 с"),
