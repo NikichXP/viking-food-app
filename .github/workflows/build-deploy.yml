@@ -1,0 +1,117 @@
+name: Build and Deploy
+
+on:
+  push:
+    branches:
+      - "**"
+  workflow_dispatch:
+
+env:
+  NAMESPACE: viking
+  API_BASE_URL: https://api.viking.nikichxp.xyz
+
+jobs:
+  build:
+    runs-on: ubuntu-26.04
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          java-version: "21"
+          distribution: "temurin"
+          cache: "gradle"
+
+      - name: Set up Node
+        uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Build and test backend
+        run: ./gradlew build
+
+      - name: Build frontend
+        working-directory: frontend
+        run: |
+          npm ci
+          npm run build
+
+  deploy:
+    needs: build
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-26.04
+    concurrency:
+      group: ${{ github.workflow }}-deploy
+      cancel-in-progress: false
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+
+      # no QEMU: both Dockerfiles build on the runner's arch, the arm64 stage only copies files
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Log in to the Container registry
+        uses: docker/login-action@v4
+        with:
+          registry: ${{ secrets.REGISTRY_URL }}
+          username: ${{ secrets.REGISTRY_USERNAME }}
+          password: ${{ secrets.REGISTRY_PASSWORD }}
+
+      - name: Build and push backend image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: true
+          platforms: linux/arm64
+          tags: ${{ secrets.REGISTRY_URL }}/viking-backend:latest
+          provenance: false
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
+
+      - name: Build and push frontend image
+        uses: docker/build-push-action@v7
+        with:
+          context: frontend
+          push: true
+          platforms: linux/arm64
+          build-args: |
+            VITE_API_BASE_URL=${{ env.API_BASE_URL }}
+          tags: ${{ secrets.REGISTRY_URL }}/viking-frontend:latest
+          provenance: false
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,mode=max,scope=frontend
+
+      - name: Install kubectl
+        uses: azure/setup-kubectl@v5
+        with:
+          version: latest
+
+      - name: Write kubeconfig
+        shell: bash
+        env:
+          KUBECONFIG_FILE: ${{ github.workspace }}/.kube/config
+        run: |
+          mkdir -p "$(dirname "$KUBECONFIG_FILE")"
+          echo "${{ secrets.KUBE_CONFIG }}" | base64 -d -i > "$KUBECONFIG_FILE"
+          chmod 600 "$KUBECONFIG_FILE"
+          echo "KUBECONFIG=$KUBECONFIG_FILE" >> "$GITHUB_ENV"
+
+      - name: Roll out new images
+        shell: bash
+        run: |
+          set -euo pipefail
+          kubectl -n "$NAMESPACE" rollout restart deployment/viking-backend deployment/viking-frontend
+          kubectl -n "$NAMESPACE" rollout status deployment/viking-backend --timeout=300s
+          kubectl -n "$NAMESPACE" rollout status deployment/viking-frontend --timeout=300s
+
+      - name: Cleanup kubeconfig
+        if: always()
+        shell: bash
+        run: rm -f "${{ github.workspace }}/.kube/config"

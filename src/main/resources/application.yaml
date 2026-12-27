@@ -1,0 +1,42 @@
+spring:
+  config:
+    import: optional:file:.env[.properties]
+  data:
+    mongodb:
+      # MongoDB Atlas; no default on purpose, so the app never silently starts on some other database
+      uri: ${MONGO_URL_FULL}
+      database: viking-food
+      auto-index-creation: true
+  codec:
+    max-in-memory-size: 20MB
+server:
+  port: ${PORT:8090}
+  error:
+    include-message: always
+
+app:
+  owner-telegram-id: ${APP_OWNER_TELEGRAM_ID:0}
+  dev-login: ${APP_DEV_LOGIN:false}
+  secret-key: ${APP_SECRET_KEY:}
+  secure-cookie: ${APP_SECURE_COOKIE:false}
+  allowed-origins: ${APP_ALLOWED_ORIGINS:}
+  tgbot:
+    url: ${TGBOT_URL:https://api.tgbot.nikichxp.xyz}
+    client-id: ${TGBOT_OAUTH_CLIENT_ID:}
+    client-secret: ${TGBOT_OAUTH_CLIENT_SECRET:}
+  open-router:
+    api-key: ${OPENROUTER_API_KEY:}
+    base-url: ${OPENROUTER_BASE_URL:https://openrouter.ai/api/v1}
+    reasoning-effort: ${OPENROUTER_REASONING_EFFORT:medium}
+  viking:
+    base-url: ${VIKING_BASE_URL:https://panel.kuchniavikinga.pl/api/}
+    company-id: ${VIKING_COMPANY_ID:kuchniavikinga}
+    username: ${VIKING_USERNAME:}
+    password: ${VIKING_PASSWORD:}
+    order-ids: ${VIKING_ORDER_IDS:}
+  s3:
+    endpoint: ${S3_ENDPOINT:}
+    region: ${S3_REGION:}
+    bucket: ${S3_BUCKET:}
+    access-key: ${S3_ACCESS_KEY:}
+    secret-key: ${S3_SECRET_KEY:}
