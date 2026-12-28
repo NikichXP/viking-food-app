@@ -56,15 +56,19 @@ function DayPanel({ deliveryId, me }: { deliveryId: string; me: Me }) {
     enabled: !!day.data && !day.data.ranking && day.data.slots.some((s) => s.changeable && !s.favoriteDishId),
     staleTime: Infinity,
   })
+  const showRanking = (r: Ranking) => {
+    queryClient.setQueryData(['ranking', deliveryId], r)
+    queryClient.setQueryData<DayView>(dayKey, (d) => d && { ...d, ranking: r })
+  }
   const rerank = useMutation({
-    mutationFn: () => send<Ranking>(`/deliveries/${deliveryId}/ranking?force=true`, 'POST'),
-    onSuccess: (r) => queryClient.setQueryData(['ranking', deliveryId], r),
+    mutationFn: (force: boolean) => send<Ranking>(`/deliveries/${deliveryId}/ranking?force=${force}`, 'POST'),
+    onSuccess: showRanking,
   })
   /** Meals with a favorite are skipped by the AI; this asks about one of them on demand. */
   const ask = useMutation({
     mutationFn: (slotId: string) => send<Ranking>(`/deliveries/${deliveryId}/ranking?ask=${encodeURIComponent(slotId)}`, 'POST'),
     onSuccess: (r, slotId) => {
-      queryClient.setQueryData(['ranking', deliveryId], r)
+      showRanking(r)
       setCollapsed(slotId, false)
     },
   })
@@ -98,7 +102,9 @@ function DayPanel({ deliveryId, me }: { deliveryId: string; me: Me }) {
   if (day.isLoading) return <Stack direction="row" spacing={2} sx={{ alignItems: 'center' }}><CircularProgress size={24} /><Typography>Тяну меню с сайта кейтеринга…</Typography></Stack>
   if (day.error) return <Alert severity="error">{day.error.message}</Alert>
   const d = day.data!
-  const r = ranking.data ?? d.ranking
+  // the day carries a ranking rebuilt with the latest ratings, targets and favorites
+  const r = d.ranking ?? ranking.data
+  const unranked = r?.unranked ?? []
   const dish = (s: SlotView, id: string) => s.options.find((o) => o.dish.id === id)?.dish
   type Macros = { kcal: number; protein: number; fat: number; carbs: number }
   const add = (a: Macros, x?: Macros) => ({ kcal: a.kcal + (x?.kcal ?? 0), protein: a.protein + (x?.protein ?? 0), fat: a.fat + (x?.fat ?? 0), carbs: a.carbs + (x?.carbs ?? 0) })
@@ -151,14 +157,13 @@ function DayPanel({ deliveryId, me }: { deliveryId: string; me: Me }) {
                 </Typography>
               </Box>
             )}
-            {r?.summary && <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>{r.summary}</Typography>}
           </Box>
           {d.slots.some((s) => s.changeable) && (
             <Stack spacing={1} sx={{ flex: '1 0 270px', maxWidth: { sm: 320 }, alignSelf: 'stretch', justifyContent: 'center', p: 1.5, borderRadius: 2, bgcolor: '#f6f7f6' }}>
               {(aiSlots.length > 0 || thinking) && (
-                <Button variant="outlined" disabled={thinking} onClick={() => rerank.mutate()}
+                <Button variant="outlined" disabled={thinking} onClick={() => rerank.mutate(!unranked.length)}
                   startIcon={thinking ? <CircularProgress size={16} /> : undefined}>
-                  {thinking ? 'ИИ думает…' : 'Пересчитать'}
+                  {thinking ? 'ИИ думает…' : unranked.length ? 'Спросить ещё раз' : 'Пересчитать'}
                 </Button>
               )}
               <Button variant="contained" disabled={!pendingPicks.length || busy} onClick={() => applyPicks.mutate(pendingPicks)}>
@@ -182,6 +187,7 @@ function DayPanel({ deliveryId, me }: { deliveryId: string; me: Me }) {
           )}
         </Box>
         {(ranking.error || rerank.error || ask.error) && <Alert severity="warning" sx={{ mt: 1 }}>Ранжирование: {(ranking.error ?? rerank.error ?? ask.error)!.message}</Alert>}
+        {unranked.length > 0 && !thinking && <Alert severity="warning" sx={{ mt: 1 }}>ИИ не ответил про: {unranked.join(', ')}</Alert>}
         {(choose.error || applyPicks.error) && <Alert severity="error" sx={{ mt: 1 }}>{(choose.error ?? applyPicks.error)!.message}</Alert>}
       </Paper>
 

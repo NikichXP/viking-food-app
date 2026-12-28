@@ -1,7 +1,8 @@
 # viking-food-app
 
-Pick catering meals day by day with AI help: AI-generated dish photos, a ranking by a reasoning model
-(preferences, 👍/👎 history and past picks, kcal/protein targets), one-click "take the AI's picks".
+Pick catering meals day by day with AI help: AI-generated dish photos, a hybrid ranking, one-click "take the recommendations".
+A dish score = taste by a reasoning model (one parallel request per meal) + own 👍/👎, past picks and customer rating + fit to the
+kcal/protein targets; only the first part is AI and stored, the rest and the day's picks are computed on every view (`HybridRanking`).
 "Любимые" lists every dish ever delivered (selected orders only) with counts per meal; a starred dish is recommended
 whenever it is on the menu, for any meal, and the AI is not asked about that meal.
 

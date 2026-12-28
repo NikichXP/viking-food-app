@@ -125,18 +125,26 @@ export interface OrderedDishes {
   more: boolean
 }
 
+export interface ScorePart {
+  score: number
+  weightPercent: number
+}
+
 export interface DishScore {
   score: number
   reason: string
   nameRu: string | null
   liked?: string[]
   disliked?: string[]
+  /** What the score is made of; nutrition is null when no targets are set. */
+  parts: { ai: ScorePart; history: ScorePart; nutrition: ScorePart | null } | null
 }
 
 export interface Ranking {
   dishes: Record<string, DishScore>
   picks: Record<string, string>
-  summary: string
+  /** Meals the AI failed to answer about in this request. */
+  unranked: string[]
   model: string | null
   at: string | null
 }

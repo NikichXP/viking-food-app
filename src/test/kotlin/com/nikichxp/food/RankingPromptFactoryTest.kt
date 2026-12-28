@@ -1,6 +1,7 @@
 package com.nikichxp.food
 
 import com.nikichxp.food.ai.ranking.RankingPromptFactory
+import com.nikichxp.food.ai.ranking.TasteHistoryService
 import com.nikichxp.food.provider.DayMenu
 import com.nikichxp.food.provider.DeliveryRef
 import com.nikichxp.food.provider.Dish
@@ -33,7 +34,8 @@ class RankingPromptFactoryTest {
             .thenReturn(flowOf(choice("2027-01-04", "chosen-for-this-day"), choice("2027-01-03", "chosen-for-another-day")))
         fun day(currentDishId: String) = DayMenu(DeliveryRef("o", "d", LocalDate.of(2027, 1, 4)),
             listOf(MealSlot("s", "Obiad", 0, currentDishId, changeable = true, options = listOf(dish("a"), dish("b")))))
-        suspend fun prompt(day: DayMenu) = RankingPromptFactory(ratings, choices).messages(user, day, day.slots, emptyMap()).last().getValue("content")
+        suspend fun prompt(day: DayMenu) = RankingPromptFactory()
+            .messages(user, day, day.slots, TasteHistoryService(ratings, choices).before(user, day)).values.single().last().getValue("content")
 
         assertThat(prompt(day("a"))).contains("chosen-for-another-day").doesNotContain("chosen-for-this-day")
         assertThat(prompt(day("a"))).isEqualTo(prompt(day("b")))

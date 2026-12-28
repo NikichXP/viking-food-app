@@ -7,8 +7,8 @@ import ThumbUpIcon from '@mui/icons-material/ThumbUp'
 import {
   Box, Button, Card, CardActions, CardContent, Chip, CircularProgress, ClickAwayListener, Collapse, IconButton, Stack, Tooltip, Typography,
 } from '@mui/material'
-import { useState } from 'react'
-import { API_BASE, type DishScore, type DishView } from './api'
+import { Fragment, useState } from 'react'
+import { API_BASE, type DishScore, type DishView, type ScorePart } from './api'
 import { FAVORITE_BORDER, FavoriteButton, FavoriteChip, times } from './favorites'
 
 const scoreColor = (s: number) => (s >= 70 ? 'success' : s >= 45 ? 'warning' : 'error')
@@ -81,10 +81,10 @@ export default function DishCard(props: {
         <Stack direction="row" spacing={0.5} sx={{ position: 'absolute', top: 8, left: 8 }}>
           {favorite && <FavoriteChip label={secondary ? 'Тоже любимое' : undefined} />}
           {current && <Chip size="small" color="primary" label="Сейчас" />}
-          {aiPick && !favorite && <Chip size="small" color="secondary" icon={<AutoAwesomeIcon />} label="Выбор ИИ" />}
+          {aiPick && !favorite && <Chip size="small" color="secondary" icon={<AutoAwesomeIcon />} label="Рекомендуем" />}
         </Stack>
         {score && (
-          <Tooltip title="Рейтинг на основе ваших предпочтений" arrow>
+          <Tooltip title={<ScoreBreakdown score={score} />} arrow>
             <Chip size="small" tabIndex={0} color={scoreColor(score.score)} label={score.score} sx={{ position: 'absolute', top: 8, right: 8, fontWeight: 700 }} />
           </Tooltip>
         )}
@@ -152,6 +152,29 @@ export default function DishCard(props: {
         </CardActions>
       </Box>
     </Card>
+  )
+}
+
+/** What each part of the score is and how many points it brings to the total. */
+function ScoreBreakdown({ score: { score, parts } }: { score: DishScore }) {
+  if (!parts) return 'Рейтинг на основе ваших предпочтений'
+  const rows: [string, ScorePart | null][] = [['Вкус (ИИ)', parts.ai], ['Оценки и история', parts.history], ['КБЖУ', parts.nutrition]]
+  return (
+    <Box sx={{ display: 'grid', gridTemplateColumns: 'auto auto auto', columnGap: 1.5, fontSize: 13, lineHeight: 1.6, whiteSpace: 'nowrap' }}>
+      {rows.map(([name, part]) => (
+        <Fragment key={name}>
+          <span>{name}</span>
+          {part ? (
+            <>
+              <Box component="span" sx={{ textAlign: 'right' }}>{part.score} × {part.weightPercent}%</Box>
+              <Box component="span" sx={{ textAlign: 'right' }}>+{(part.score * part.weightPercent / 100).toLocaleString('ru-RU', { maximumFractionDigits: 1 })}</Box>
+            </>
+          ) : <Box component="span" sx={{ gridColumn: 'span 2', textAlign: 'right' }}>цель не задана</Box>}
+        </Fragment>
+      ))}
+      <Box component="b" sx={{ gridColumn: 'span 2' }}>Итог</Box>
+      <Box component="b" sx={{ textAlign: 'right' }}>{score}</Box>
+    </Box>
   )
 }
 

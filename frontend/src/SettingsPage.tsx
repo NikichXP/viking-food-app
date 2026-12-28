@@ -96,10 +96,15 @@ function OrdersSection({ me, onSaved }: { me: Me; onSaved: (m: Me) => void }) {
 }
 
 function PreferencesSection({ me, wizard, onSaved }: { me: Me; wizard: boolean; onSaved: (m: Me) => void }) {
+  const queryClient = useQueryClient()
   const [prefs, setPrefs] = useState<Preferences>(me.prefs)
   const save = useMutation({
     mutationFn: () => send<Me>('/me/preferences', 'PUT', { ...prefs, wizardDone: true }),
-    onSuccess: onSaved,
+    onSuccess: async (fresh) => {
+      onSaved(fresh)
+      await queryClient.invalidateQueries({ queryKey: ['day'] })
+      await queryClient.resetQueries({ queryKey: ['ranking'] })
+    },
   })
   const num = (v: string) => (v === '' ? null : Number(v))
   return (
