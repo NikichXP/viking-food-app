@@ -113,6 +113,13 @@ class MenuController(
         return models(exchange)
     }
 
+    @GetMapping("/me/score-weights")
+    fun scoreWeights(exchange: ServerWebExchange): ScoreWeights = exchange.currentUser().scoreWeights
+
+    @PutMapping("/me/score-weights")
+    suspend fun saveScoreWeights(@RequestBody weights: ScoreWeights, exchange: ServerWebExchange): ScoreWeights =
+        userService.save(exchange.currentUser().copy(scoreWeights = weights)).scoreWeights
+
     @GetMapping("/orders")
     suspend fun orders(exchange: ServerWebExchange): List<OrderSummary> = exchange.currentUser().let { u ->
         userService.provider(u).listOrders(account(u))

@@ -130,6 +130,13 @@ export interface ScorePart {
   weightPercent: number
 }
 
+/** How much each part counts in the dish score, percent; always adds up to 100. */
+export interface ScoreWeights {
+  ai: number
+  history: number
+  nutrition: number
+}
+
 export interface DishScore {
   score: number
   reason: string

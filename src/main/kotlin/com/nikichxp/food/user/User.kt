@@ -6,6 +6,7 @@ import org.springframework.data.mongodb.core.mapping.Document
 import org.springframework.data.repository.kotlin.CoroutineCrudRepository
 import java.time.Instant
 import java.time.LocalDate
+import kotlin.math.roundToInt
 
 @Document("users")
 data class User(
@@ -22,6 +23,7 @@ data class User(
     val orderIds: List<String> = emptyList(),
     val imageModel: String? = null,
     val rankingModel: String? = null,
+    val scoreWeights: ScoreWeights = ScoreWeights.DEFAULT,
 )
 
 data class Preferences(
@@ -33,6 +35,22 @@ data class Preferences(
     val wizardDone: Boolean = false,
     val updatedAt: Instant = Instant.EPOCH,
 )
+
+data class ScoreWeights(val ai: Int, val history: Int, val nutrition: Int) {
+    init {
+        require(minOf(ai, history, nutrition) >= 0 && ai + history + nutrition == 100) { "Score weights must be percentages adding up to 100: $this" }
+    }
+
+    fun withoutNutrition(): ScoreWeights {
+        if (nutrition == 100) return DEFAULT.withoutNutrition()
+        val aiShare = (100.0 * ai / (ai + history)).roundToInt()
+        return ScoreWeights(aiShare, 100 - aiShare, 0)
+    }
+
+    companion object {
+        val DEFAULT = ScoreWeights(ai = 60, history = 30, nutrition = 10)
+    }
+}
 
 /** Caterer dish ids change between menus, so a dish is identified by its normalized name. */
 @Document("ratings")

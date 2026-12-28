@@ -16,6 +16,7 @@ import com.nikichxp.food.user.ChoiceRepository
 import com.nikichxp.food.user.Preferences
 import com.nikichxp.food.user.Rating
 import com.nikichxp.food.user.RatingRepository
+import com.nikichxp.food.user.ScoreWeights
 import com.nikichxp.food.user.User
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
@@ -37,8 +38,8 @@ class HybridRankingTest {
 
     private fun ranking(
         vararg slots: MealSlot, ai: Map<String, Int>, prefs: Preferences = Preferences(), favorites: Map<String, String> = emptyMap(),
-        history: TasteHistory = TasteHistory(),
-    ) = HybridRanking(DayMenu(DeliveryRef("o", "d", date), slots.toList()), prefs, ai.mapValues { DishScore(it.value) }, favorites, history)
+        history: TasteHistory = TasteHistory(), weights: ScoreWeights = ScoreWeights.DEFAULT,
+    ) = HybridRanking(DayMenu(DeliveryRef("o", "d", date), slots.toList()), prefs, weights, ai.mapValues { DishScore(it.value) }, favorites, history)
 
     private fun rating(dishId: String, value: Int) = Rating("$dishId$value", 1, "Dish-$dishId", value, date.minusDays(3))
 
@@ -48,7 +49,7 @@ class HybridRankingTest {
     @Test
     fun `without targets nutrition is left out, an unknown dish has a neutral history and an AI score is capped`() {
         val score = ranking(slot("Obiad", dish("a"), dish("b")), ai = mapOf("a" to 70, "b" to 130)).dishes()
-        assertThat(score.mapValues { it.value.score }).isEqualTo(mapOf("a" to 63, "b" to 83))
+        assertThat(score.mapValues { it.value.score }).isEqualTo(mapOf("a" to 63, "b" to 84))
         assertThat(score.getValue("a").parts?.nutrition).isNull()
         assertThat(score.getValue("a").parts?.history).isEqualTo(ScorePart(50, weightPercent = 33))
     }
@@ -78,10 +79,27 @@ class HybridRankingTest {
     }
 
     @Test
-    fun `the score is 60 percent taste, 30 percent history and 10 percent nutrition`() {
+    fun `by default the score is 60 percent taste, 30 percent history and 10 percent nutrition`() {
         val score = ranking(slot("Obiad", dish("a", kcal = 500)), ai = mapOf("a" to 80), prefs = Preferences(targetKcal = 1000)).dishes().getValue("a")
         assertThat(score.parts).isEqualTo(ScoreParts(ai = ScorePart(80, 60), history = ScorePart(50, 30), nutrition = ScorePart(50, 10)))
         assertThat(score.score).isEqualTo(68)
+    }
+
+    @Test
+    fun `the user's weights decide both the score and the pick`() {
+        fun ranking(weights: ScoreWeights) = ranking(slot("Obiad", dish("tasty", kcal = 200), dish("fitting", kcal = 1000)),
+            ai = mapOf("tasty" to 100, "fitting" to 20), prefs = Preferences(targetKcal = 1000), weights = weights)
+        assertThat(ranking(ScoreWeights(100, 0, 0)).picks()).isEqualTo(mapOf("id-Obiad" to "tasty"))
+        assertThat(ranking(ScoreWeights(100, 0, 0)).dishes().mapValues { it.value.score }).isEqualTo(mapOf("tasty" to 100, "fitting" to 20))
+        assertThat(ranking(ScoreWeights(0, 0, 100)).picks()).isEqualTo(mapOf("id-Obiad" to "fitting"))
+        assertThat(ranking(ScoreWeights(0, 100, 0)).dishes().values.map { it.score }).containsOnly(50)
+    }
+
+    @Test
+    fun `only nutrition chosen but no target falls back to the default taste weights`() {
+        val score = ranking(slot("Obiad", dish("a")), ai = mapOf("a" to 80), weights = ScoreWeights(0, 0, 100)).dishes().getValue("a")
+        assertThat(score.parts).isEqualTo(ScoreParts(ScorePart(80, 67), ScorePart(50, 33), null))
+        assertThat(score.score).isEqualTo(70)
     }
 
     @Test

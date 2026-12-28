@@ -1,7 +1,7 @@
-import { Alert, Box, Button, Checkbox, FormControlLabel, MenuItem, Paper, Stack, TextField, Typography } from '@mui/material'
+import { Alert, Box, Button, Checkbox, FormControlLabel, MenuItem, Paper, Slider, Stack, TextField, Typography } from '@mui/material'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState } from 'react'
-import { api, send, type Me, type ModelChoice, type ModelsView, type OrderSummary, type Preferences } from './api'
+import { api, send, type Me, type ModelChoice, type ModelsView, type OrderSummary, type Preferences, type ScoreWeights } from './api'
 
 /** Also the first-run wizard: caterer account → orders → taste preferences. */
 export default function SettingsPage({ me, wizard = false }: { me: Me; wizard?: boolean }) {
@@ -18,6 +18,7 @@ export default function SettingsPage({ me, wizard = false }: { me: Me; wizard?: 
       {me.hasProviderAccount && me.orderIds.length > 0 && (
         <PreferencesSection me={me} wizard={wizard} onSaved={refreshMe} />
       )}
+      {!wizard && <ScoreWeightsSection hasTargets={!!me.prefs.targetKcal || !!me.prefs.targetProtein} />}
       {!wizard && <ModelsSection />}
     </Stack>
   )
@@ -133,6 +134,65 @@ function PreferencesSection({ me, wizard, onSaved }: { me: Me; wizard: boolean; 
           {save.isSuccess && !wizard && <Typography component="span" sx={{ ml: 2 }} color="success.main">Сохранено</Typography>}
         </Box>
       </Stack>
+    </Paper>
+  )
+}
+
+const WEIGHT_PARTS: { key: keyof ScoreWeights; label: string; color: string }[] = [
+  { key: 'ai', label: 'Вкус (ИИ)', color: '#2e7d32' },
+  { key: 'history', label: 'Оценки и история', color: '#1976d2' },
+  { key: 'nutrition', label: 'КБЖУ', color: '#ed6c02' },
+]
+
+/** Two thumbs cut the 0–100 scale into three parts, so the weights always add up to 100. */
+function ScoreWeightsSection({ hasTargets }: { hasTargets: boolean }) {
+  const queryClient = useQueryClient()
+  const saved = useQuery({ queryKey: ['score-weights'], queryFn: () => api<ScoreWeights>('/me/score-weights') })
+  const [draft, setDraft] = useState<ScoreWeights | null>(null)
+  const save = useMutation({
+    mutationFn: (body: ScoreWeights) => send<ScoreWeights>('/me/score-weights', 'PUT', body),
+    onSuccess: async (fresh) => {
+      queryClient.setQueryData(['score-weights'], fresh)
+      setDraft(null)
+      await queryClient.invalidateQueries({ queryKey: ['day'] })
+      await queryClient.resetQueries({ queryKey: ['ranking'] })
+    },
+  })
+  const weights = draft ?? saved.data
+  if (!weights) return saved.error && <Alert severity="error">{saved.error.message}</Alert>
+  const cuts = [weights.ai, weights.ai + weights.history]
+  const [ai, history, nutrition] = WEIGHT_PARTS.map((p) => p.color)
+
+  return (
+    <Paper sx={{ p: 3 }}>
+      <Typography variant="h6" gutterBottom>Что влияет на рейтинг</Typography>
+      <Typography variant="body2" color="text.secondary">
+        Двигай границы между частями: вместе они всегда дают 100%.
+      </Typography>
+      <Box sx={{ px: 1.5, pt: 2 }}>
+        <Slider value={cuts} step={5} track={false} disabled={save.isPending}
+          getAriaLabel={(i) => (i === 0 ? 'Граница между вкусом и историей' : 'Граница между историей и КБЖУ')}
+          onChange={(_, value) => {
+            const [first, second] = value as number[]
+            setDraft({ ai: first, history: second - first, nutrition: 100 - second })
+          }}
+          sx={{ '& .MuiSlider-thumb': { bgcolor: 'background.paper', border: '2px solid', borderColor: 'text.secondary' },
+            '& .MuiSlider-rail': { height: 10, opacity: 1, background: `linear-gradient(to right, ${ai} ${cuts[0]}%, ${history} ${cuts[0]}% ${cuts[1]}%, ${nutrition} ${cuts[1]}%)` } }} />
+      </Box>
+      <Stack direction="row" sx={{ flexWrap: 'wrap', columnGap: 3, mb: 2 }}>
+        {WEIGHT_PARTS.map(({ key, label, color }) => (
+          <Typography key={key} variant="body2" sx={{ display: 'flex', alignItems: 'center', gap: 0.75 }}>
+            <Box component="span" sx={{ width: 10, height: 10, borderRadius: '50%', bgcolor: color }} />
+            {label} <b>{weights[key]}%</b>
+          </Typography>
+        ))}
+      </Stack>
+      {!hasTargets && weights.nutrition > 0 && (
+        <Alert severity="info" sx={{ mb: 2 }}>Цель по ккал или белку не задана, поэтому доля КБЖУ пока делится между остальными.</Alert>
+      )}
+      <Button variant="contained" disabled={!draft || save.isPending} onClick={() => save.mutate(weights)}>Сохранить</Button>
+      {save.isSuccess && !draft && <Typography component="span" sx={{ ml: 2 }} color="success.main">Сохранено</Typography>}
+      {save.error && <Alert severity="error" sx={{ mt: 2 }}>{save.error.message}</Alert>}
     </Paper>
   )
 }

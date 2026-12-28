@@ -4,18 +4,21 @@ import com.nikichxp.food.provider.DayMenu
 import com.nikichxp.food.provider.Dish
 import com.nikichxp.food.provider.MealSlot
 import com.nikichxp.food.user.Preferences
+import com.nikichxp.food.user.ScoreWeights
 import kotlin.math.roundToInt
 
 class HybridRanking(
     private val day: DayMenu,
     prefs: Preferences,
+    private val weights: ScoreWeights,
     private val aiScores: Map<String, DishScore>,
     private val favorites: Map<String, String>,
-    private val history: TasteHistory,
+    history: TasteHistory,
 ) {
     private val dayTarget = NutritionTarget(prefs.targetKcal?.toDouble(), prefs.targetProtein?.toDouble())
     private val averageKcal = day.slots.associate { slot -> slot.slotId to slot.options.map { it.kcal }.average() }
-    private val tasteByDishId = day.slots.flatMap(::scored).associate { it.id to taste(it) }
+    private val historyByDishId = day.slots.flatMap(::scored).associate { it.id to history.score(it) }
+    private val weightsWithoutNutrition = weights.withoutNutrition()
 
     fun dishes(): Map<String, DishScore> = day.slots.flatMap { slot -> scored(slot).map { it.id to score(slot, it) } }.toMap()
 
@@ -35,37 +38,41 @@ class HybridRanking(
     private fun score(slot: MealSlot, dish: Dish): DishScore {
         val nutrition = dayTarget.share(averageKcal.getValue(slot.slotId) / averageKcal.values.sum()).fit(dish.kcal.toDouble(), dish.protein)
         return aiScores.getValue(dish.id).copy(
-            score = withNutrition(tasteByDishId.getValue(dish.id), nutrition).roundToInt(),
-            parts = parts(ai(dish), history.score(dish), nutrition),
+            score = total(ai(dish), history(dish), nutrition).roundToInt(),
+            parts = parts(ai(dish), history(dish), nutrition),
         )
-    }
-
-    private fun parts(ai: Double, history: Double, nutrition: Double?): ScoreParts {
-        val totalWeight = AI_WEIGHT + HISTORY_WEIGHT + if (nutrition == null) 0.0 else NUTRITION_WEIGHT
-        fun part(score: Double, weight: Double) = ScorePart(score.roundToInt(), (100 * weight / totalWeight).roundToInt())
-        return ScoreParts(part(ai, AI_WEIGHT), part(history, HISTORY_WEIGHT), nutrition?.let { part(it, NUTRITION_WEIGHT) })
     }
 
     private fun dayScore(menu: List<Dish>, alreadyDecided: List<Dish>): Double {
         val eaten = menu + alreadyDecided
-        return withNutrition(
-            menu.map { tasteByDishId.getValue(it.id) }.average(),
+        return total(
+            menu.map(::ai).average(),
+            menu.map(::history).average(),
             dayTarget.fit(eaten.sumOf { it.kcal }.toDouble(), eaten.sumOf { it.protein }),
         )
     }
 
-    private fun taste(dish: Dish) = weightedAverage(listOf(ai(dish) to AI_WEIGHT, history.score(dish) to HISTORY_WEIGHT))
+    private fun total(ai: Double, history: Double, nutrition: Double?): Double {
+        val applied = appliedWeights(nutrition)
+        return (ai * applied.ai + history * applied.history + (nutrition ?: 0.0) * applied.nutrition) / 100
+    }
+
+    private fun parts(ai: Double, history: Double, nutrition: Double?): ScoreParts {
+        val applied = appliedWeights(nutrition)
+        return ScoreParts(
+            ScorePart(ai.roundToInt(), applied.ai),
+            ScorePart(history.roundToInt(), applied.history),
+            nutrition?.let { ScorePart(it.roundToInt(), applied.nutrition) },
+        )
+    }
+
+    private fun appliedWeights(nutrition: Double?) = if (nutrition == null) weightsWithoutNutrition else weights
 
     private fun ai(dish: Dish) = aiScores.getValue(dish.id).score.coerceIn(0, 100).toDouble()
 
-    private fun withNutrition(taste: Double, nutrition: Double?) =
-        weightedAverage(listOfNotNull(taste to AI_WEIGHT + HISTORY_WEIGHT, nutrition?.let { it to NUTRITION_WEIGHT }))
+    private fun history(dish: Dish) = historyByDishId.getValue(dish.id)
 
     companion object {
-        private const val AI_WEIGHT = 0.6
-        private const val HISTORY_WEIGHT = 0.3
-        private const val NUTRITION_WEIGHT = 0.1
-
         private const val DISHES_TRIED_PER_MEAL = 6
     }
 }

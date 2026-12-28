@@ -95,7 +95,7 @@ class RankingService(
     private fun StoredRanking.coveredSlots(day: DayMenu): Set<String> = slots ?: day.slots.map { it.name }.toSet()
 
     private fun StoredRanking.view(user: User, day: DayMenu, favorites: Map<String, String>, history: TasteHistory): Ranking {
-        val hybrid = HybridRanking(day, user.prefs, ranking.dishes, favorites, history)
+        val hybrid = HybridRanking(day, user.prefs, user.scoreWeights, ranking.dishes, favorites, history)
         return Ranking(hybrid.dishes(), hybrid.picks(), model = model, at = at)
     }
 
