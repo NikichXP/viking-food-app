@@ -68,9 +68,28 @@ class VikingProvider(private val props: AppProperties, builder: WebClient.Builde
         cache.remove("order:${delivery.orderId}")
     }
 
+    override suspend fun unratedMeals(account: ProviderAccount, deliveries: List<DeliveryRef>): List<DeliveredMeal> = coroutineScope {
+        deliveries.map { delivery ->
+            async {
+                parallel.withPermit { deliveryMeals(account, delivery) }
+                    .filter { it.path("menuMealId").isNumber && it.path("amount").asInt() > 0 && !isRated(it) }
+                    .map { DeliveredMeal(it.path("menuMealId").asLong(), delivery.date, it.path("mealName").asText(), dish(it, it)) }
+            }
+        }.awaitAll().flatten().distinctBy { it.mealId }
+    }
+
+    private fun isRated(meal: JsonNode) = meal.path("review").let { it.path("score").isNumber && !it.path("deleted").asBoolean() }
+
+    override suspend fun rate(account: ProviderAccount, mealId: Long, liked: Boolean) {
+        val review = mapOf("reviewId" to mapOf("menuMealId" to mealId), "score" to if (liked) 1 else 0, "text" to "")
+        request(account, HttpMethod.POST, "company/customer/review", review)
+    }
+
+    private suspend fun deliveryMeals(account: ProviderAccount, delivery: DeliveryRef): JsonNode =
+        get(account, "company/general/menus/delivery/${delivery.deliveryId}/new").path("deliveryMenuMeal")
+
     private suspend fun loadDay(account: ProviderAccount, delivery: DeliveryRef): DayMenu = coroutineScope {
-        val menu = get(account, "company/general/menus/delivery/${delivery.deliveryId}/new").path("deliveryMenuMeal")
-        val slots = menu.map { meal ->
+        val slots = deliveryMeals(account, delivery).map { meal ->
             async {
                 val current = dish(meal, meal)
                 val switchable = meal.path("switchable").asBoolean()
@@ -123,13 +142,13 @@ class VikingProvider(private val props: AppProperties, builder: WebClient.Builde
 
     private suspend fun get(account: ProviderAccount, path: String): JsonNode = request(account, HttpMethod.GET, path)
 
-    private suspend fun request(account: ProviderAccount, method: HttpMethod, path: String, retry: Boolean = true): JsonNode {
+    private suspend fun request(account: ProviderAccount, method: HttpMethod, path: String, json: Any? = null, retry: Boolean = true): JsonNode {
         val jar = jars[account.login] ?: login(account)
-        val (status, body) = exchange(jar, method, path)
+        val (status, body) = exchange(jar, method, path, json = json)
         if (status == HttpStatus.UNAUTHORIZED || status == HttpStatus.FORBIDDEN) {
             jars.remove(account.login)
             if (account.password == null) throw ProviderSessionExpired()
-            if (retry) return request(account, method, path, retry = false)
+            if (retry) return request(account, method, path, json, retry = false)
         }
         if (!status.is2xxSuccessful) throw ProviderException("Viking $method $path -> ${status.value()} ${body.path("message").asText("")}")
         return body
@@ -138,13 +157,17 @@ class VikingProvider(private val props: AppProperties, builder: WebClient.Builde
     /** Spring Security CSRF: echo the XSRF-TOKEN cookie as X-XSRF-TOKEN on unsafe methods (what axios does in the browser). */
     private suspend fun exchange(
         jar: MutableMap<String, String>, method: HttpMethod, path: String,
-        form: org.springframework.util.MultiValueMap<String, String>? = null,
+        form: org.springframework.util.MultiValueMap<String, String>? = null, json: Any? = null,
     ): Pair<org.springframework.http.HttpStatusCode, JsonNode> {
         val spec = http.method(method).uri(path).headers { h ->
             if (jar.isNotEmpty()) h["Cookie"] = jar.entries.joinToString("; ") { "${it.key}=${it.value}" }
             jar["XSRF-TOKEN"]?.let { h["X-XSRF-TOKEN"] = it }
         }
-        val withBody = if (form != null) spec.contentType(MediaType.APPLICATION_FORM_URLENCODED).body(BodyInserters.fromFormData(form)) else spec
+        val withBody = when {
+            form != null -> spec.contentType(MediaType.APPLICATION_FORM_URLENCODED).body(BodyInserters.fromFormData(form))
+            json != null -> spec.contentType(MediaType.APPLICATION_JSON).bodyValue(json)
+            else -> spec
+        }
         return withBody.exchangeToMono { r ->
             r.headers().header("Set-Cookie").forEach { c ->
                 val (name, value) = c.substringBefore(';').split('=', limit = 2).let { it[0] to it.getOrElse(1) { "" } }

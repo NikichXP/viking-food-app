@@ -6,12 +6,13 @@ import { ApiError, api, send, type Me } from './api'
 import FavoritesPage from './FavoritesPage'
 import LoginPage from './LoginPage'
 import MenuPage from './MenuPage'
+import RatingsPage from './RatingsPage'
 import SettingsPage from './SettingsPage'
 
 export default function App() {
   const queryClient = useQueryClient()
   const me = useQuery({ queryKey: ['me'], queryFn: () => api<Me>('/me') })
-  const [tab, setTab] = useState<'menu' | 'favorites' | 'settings'>('menu')
+  const [tab, setTab] = useState<'menu' | 'favorites' | 'ratings' | 'settings'>('menu')
 
   if (me.isLoading) return <Box sx={{ display: 'grid', placeItems: 'center', height: '100vh' }}><CircularProgress /></Box>
   if (me.error instanceof ApiError && me.error.status === 401) return <LoginPage />
@@ -35,6 +36,7 @@ export default function App() {
             <Tabs value={tab} onChange={(_, v) => setTab(v)} sx={{ '& .MuiTab-root': { minWidth: { xs: 0, sm: 90 }, px: { xs: 1, sm: 2 }, fontSize: { xs: 13, sm: 14 } } }}>
               <Tab value="menu" label="Меню" />
               <Tab value="favorites" label="Любимые" />
+              <Tab value="ratings" label="Оценки" />
               <Tab value="settings" label="Настройки" />
             </Tabs>
           )}
@@ -52,6 +54,8 @@ export default function App() {
           <SettingsPage me={user} />
         ) : tab === 'favorites' ? (
           <FavoritesPage />
+        ) : tab === 'ratings' ? (
+          <RatingsPage />
         ) : (
           <MenuPage me={user} />
         )}

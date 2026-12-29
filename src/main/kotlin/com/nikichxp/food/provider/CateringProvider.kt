@@ -14,6 +14,10 @@ interface CateringProvider {
     suspend fun dayMenu(account: ProviderAccount, delivery: DeliveryRef): DayMenu
 
     suspend fun choose(account: ProviderAccount, delivery: DeliveryRef, slotId: String, dishId: String)
+
+    suspend fun unratedMeals(account: ProviderAccount, deliveries: List<DeliveryRef>): List<DeliveredMeal>
+
+    suspend fun rate(account: ProviderAccount, mealId: Long, liked: Boolean)
 }
 
 data class ProviderAccount(val login: String, val password: String?)
@@ -23,6 +27,8 @@ data class OrderSummary(val id: String, val title: String, val dateFrom: LocalDa
 data class DeliveryRef(val orderId: String, val deliveryId: String, val date: LocalDate)
 
 data class DayMenu(val delivery: DeliveryRef, val slots: List<MealSlot>)
+
+data class DeliveredMeal(val mealId: Long, val date: LocalDate, val slotName: String, val dish: Dish)
 
 data class MealSlot(
     val slotId: String,

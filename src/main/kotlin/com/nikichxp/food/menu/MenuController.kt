@@ -54,7 +54,8 @@ class MenuController(
         val ingredientsRu: Map<String, String>,
     )
     data class ChooseRequest(val slotId: String, val dishId: String)
-    data class RateRequest(val dishName: String, val value: Int, val date: LocalDate)
+    data class RateRequest(val dishName: String, val value: Int, val date: LocalDate, val mealId: Long? = null)
+    data class UnratedMealView(val mealId: Long, val date: LocalDate, val slotName: String, val name: String, val imageKey: String, val imageUrl: String?)
     data class FavoriteRequest(val dishName: String, val favorite: Boolean)
     data class OrderedDishView(
         val name: String, val nameRu: String?, val imageKey: String, val imageUrl: String?, val total: Int,
@@ -169,10 +170,30 @@ class MenuController(
         return view(user, dayMenu(user, deliveryId))
     }
 
+    @GetMapping("/unrated")
+    suspend fun unrated(exchange: ServerWebExchange): List<UnratedMealView> {
+        val user = exchange.currentUser()
+        val provider = userService.provider(user)
+        val meals = try {
+            val delivered = provider.deliveries(account(user), userService.orderIds(user)).filter { !it.date.isAfter(LocalDate.now()) }
+            provider.unratedMeals(account(user), delivered.sortedByDescending { it.date })
+        } catch (e: ProviderException) {
+            throw ResponseStatusException(HttpStatus.BAD_GATEWAY, e.message)
+        }
+        imageService.register(meals.map { it.dish })
+        val imageModel = aiModels.forUser(user, AIPurpose.IMAGE)
+        return meals.map { UnratedMealView(it.mealId, it.date, it.slotName, it.dish.name, imageService.imageKey(it.dish.name, imageModel), it.dish.imageUrl) }
+    }
+
     @PutMapping("/ratings")
     suspend fun rate(@RequestBody body: RateRequest, exchange: ServerWebExchange) {
         val user = exchange.currentUser()
         if (body.date.isAfter(LocalDate.now())) throw ResponseStatusException(HttpStatus.BAD_REQUEST, "Оценить можно после доставки")
+        if (body.mealId != null && body.value != 0) try {
+            userService.provider(user).rate(account(user), body.mealId, liked = body.value > 0)
+        } catch (e: ProviderException) {
+            throw ResponseStatusException(HttpStatus.BAD_GATEWAY, "Кейтеринг не принял оценку: ${e.message}")
+        }
         val id = Rating.id(user.id, body.dishName, body.date)
         if (body.value == 0) ratings.deleteById(id)
         else ratings.save(Rating(id, user.id, body.dishName.trim(), body.value.coerceIn(-1, 1), body.date))

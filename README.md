@@ -6,6 +6,8 @@ kcal/protein targets; only the first part is AI and stored, the rest and the day
 Each user sets how much the three parts count (`/api/me/score-weights`, percentages adding up to 100, 60/30/10 by default).
 "Любимые" lists every dish ever delivered (selected orders only) with counts per meal; a starred dish is recommended
 whenever it is on the menu, for any meal, and the AI is not asked about that meal.
+"Оценки" lists every delivered meal not rated at the caterer yet; a 👍/👎 there goes to the caterer (+10 loyalty points,
+100 points = 1 zł) and into the taste history. Thumbs in the menu are only stored locally.
 
 Stack: Kotlin + Spring Boot 3.5 (WebFlux, coroutines, reactive MongoDB), React + MUI (`frontend/`).
 

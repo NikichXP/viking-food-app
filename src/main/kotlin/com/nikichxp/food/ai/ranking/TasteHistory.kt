@@ -1,25 +1,9 @@
 package com.nikichxp.food.ai.ranking
 
-import com.nikichxp.food.provider.DayMenu
 import com.nikichxp.food.provider.Dish
 import com.nikichxp.food.user.Choice
-import com.nikichxp.food.user.ChoiceRepository
 import com.nikichxp.food.user.Rating
-import com.nikichxp.food.user.RatingRepository
-import com.nikichxp.food.user.User
 import com.nikichxp.food.user.normalizeDishName
-import kotlinx.coroutines.flow.toList
-import org.springframework.stereotype.Service
-
-@Service
-class TasteHistoryService(private val ratingsRepo: RatingRepository, private val choicesRepo: ChoiceRepository) {
-    suspend fun before(user: User, day: DayMenu): TasteHistory {
-        val finalChoicesForOtherDays = choicesRepo.findTop40ByUserIdOrderByAtDesc(user.id).toList()
-            .filter { it.date != day.delivery.date.toString() }
-            .distinctBy { it.date to it.slotName }
-        return TasteHistory(ratingsRepo.findByUserId(user.id).toList(), finalChoicesForOtherDays)
-    }
-}
 
 class TasteHistory(ratings: List<Rating> = emptyList(), val choicesLatestFirst: List<Choice> = emptyList()) {
     val ratingsByDish = ratings.groupBy { normalizeDishName(it.dishName) }
@@ -33,6 +17,9 @@ class TasteHistory(ratings: List<Rating> = emptyList(), val choicesLatestFirst: 
         return weightedAverage(ownRatings + listOfNotNull(NEUTRAL to NEUTRAL_WEIGHT, ownChoices, community))
     }
 
+    private fun weightedAverage(valuesToWeights: List<Pair<Double, Double>>) =
+        valuesToWeights.sumOf { (value, weight) -> value * weight } / valuesToWeights.sumOf { (_, weight) -> weight }
+
     companion object {
         private const val NEUTRAL = 50.0
         private const val NEUTRAL_WEIGHT = 1.0
@@ -41,6 +28,3 @@ class TasteHistory(ratings: List<Rating> = emptyList(), val choicesLatestFirst: 
         private const val OWN_CHOICE_WEIGHT = 0.5
     }
 }
-
-fun weightedAverage(valuesToWeights: List<Pair<Double, Double>>) =
-    valuesToWeights.sumOf { (value, weight) -> value * weight } / valuesToWeights.sumOf { (_, weight) -> weight }

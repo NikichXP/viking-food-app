@@ -125,6 +125,16 @@ export interface OrderedDishes {
   more: boolean
 }
 
+/** A delivered meal the caterer has no rating for yet. */
+export interface UnratedMeal {
+  mealId: number
+  date: string
+  slotName: string
+  name: string
+  imageKey: string
+  imageUrl: string | null
+}
+
 export interface ScorePart {
   score: number
   weightPercent: number
